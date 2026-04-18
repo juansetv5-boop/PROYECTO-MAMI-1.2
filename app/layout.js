@@ -27,7 +27,9 @@ export default function RootLayout({ children }) {
       lang="es"
       className={`${geistSans.variable} ${geistMono.variable} ${playfair.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col bg-black-matte text-muted selection:bg-gold/30 selection:text-gold uppercase-scrollbar">
+        {children}
+      </body>
     </html>
   );
 }
