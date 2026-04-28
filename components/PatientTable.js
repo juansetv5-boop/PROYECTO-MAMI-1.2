@@ -30,7 +30,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
             <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                     <thead>
-                        <tr className="border-b border-slate-50">
+                        <tr className="border-b border-slate-50 dark:border-slate-800">
                             <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Paciente</th>
                             <th className="px-8 py-6 text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Edad</th>
                             <th className="px-8 py-6 text-right text-[10px] font-black uppercase tracking-[0.2em] text-slate-400">Estado Diagnóstico</th>
@@ -52,7 +52,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                             const isParticular = !currentPatient.procedencia || currentPatient.procedencia.toLowerCase() === 'particular';
 
                             return (
-                                <tr key={patient.id || idx} className="group hover:bg-slate-50/50 transition-all duration-300">
+                                <tr key={patient.id || idx} className="group hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-all duration-300">
                                     <td className="px-8 py-6">
                                         <div className="flex items-center gap-4">
                                             <div className={`w-10 h-10 rounded-2xl flex items-center justify-center ${styles.bg} ${styles.text} shadow-sm group-hover:scale-110 transition-transform`}>
@@ -64,12 +64,12 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                                         type="text"
                                                         value={currentPatient.nombre || ''}
                                                         onChange={(e) => setEditData({ ...editData, nombre: e.target.value })}
-                                                        className="font-bold text-slate-800 outline-none border-b-2 border-blue-200 focus:border-blue-500 bg-transparent w-full"
+                                                        className="font-bold text-slate-800 dark:text-white outline-none border-b-2 border-blue-200 focus:border-blue-500 bg-transparent w-full"
                                                     />
                                                 ) : (
                                                     <div className="flex items-center gap-2">
-                                                        <p className="font-bold text-slate-800 text-lg tracking-tight group-hover:text-blue-600 transition-colors uppercase">{currentPatient.nombre}</p>
-                                                        <div className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-tighter ${isParticular ? 'bg-slate-50 text-slate-400' : 'bg-blue-50 text-blue-600 border border-blue-100'}`}>
+                                                        <p className="font-bold text-slate-800 dark:text-slate-100 text-lg tracking-tight group-hover:text-blue-600 transition-colors uppercase">{currentPatient.nombre}</p>
+                                                        <div className={`flex items-center gap-1 px-2 py-0.5 rounded-md text-[8px] font-black uppercase tracking-tighter ${isParticular ? 'bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500' : 'bg-blue-50 text-blue-600 border border-blue-100 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-400'}`}>
                                                             {isParticular ? <Home size={8} /> : <School size={8} />}
                                                             {isParticular ? 'Particular' : `${currentPatient.procedencia}`}
                                                         </div>
@@ -95,19 +95,19 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                                             rango_edad: calculateAgeRange(newEdad)
                                                         });
                                                     }}
-                                                    className="w-20 px-3 py-1.5 font-bold text-slate-800 border-2 border-slate-100 rounded-xl outline-none focus:border-blue-500"
+                                                    className="w-20 px-3 py-1.5 font-bold text-slate-800 dark:text-white bg-white dark:bg-slate-900 border-2 border-slate-100 dark:border-slate-800 rounded-xl outline-none focus:border-blue-500"
                                                 />
                                                 <input
                                                     type="text"
                                                     placeholder="Colegio / Particular"
                                                     value={currentPatient.procedencia || ''}
                                                     onChange={(e) => setEditData({ ...editData, procedencia: e.target.value })}
-                                                    className="w-40 px-3 py-1.5 text-xs text-slate-600 border border-slate-100 rounded-lg outline-none focus:border-blue-300"
+                                                    className="w-40 px-3 py-1.5 text-xs text-slate-600 dark:text-slate-400 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg outline-none focus:border-blue-300"
                                                 />
                                             </div>
                                         ) : (
-                                            <span className="font-black text-slate-700 text-lg">
-                                                {currentPatient.edad !== null ? currentPatient.edad : '--'} <span className="text-[10px] text-slate-400 uppercase ml-1">Años</span>
+                                            <span className="font-black text-slate-700 dark:text-slate-300 text-lg">
+                                                {currentPatient.edad !== null ? currentPatient.edad : '--'} <span className="text-[10px] text-slate-400 dark:text-slate-600 uppercase ml-1">Años</span>
                                             </span>
                                         )}
                                     </td>
@@ -134,7 +134,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                                         <button onClick={() => handleStartEdit(patient)} className="p-2.5 bg-blue-50 text-blue-600 rounded-xl hover:bg-blue-100 transition-colors shadow-sm">
                                                             <Edit2 size={16} />
                                                         </button>
-                                                        <button onClick={() => onDelete(patient.id)} className="p-2.5 bg-rose-50 text-rose-500 rounded-xl hover:bg-rose-100 transition-colors shadow-sm">
+                                                        <button onClick={() => onDelete(patient.id)} className="p-2.5 bg-rose-50 dark:bg-rose-900/20 text-rose-500 rounded-xl hover:bg-rose-100 dark:hover:bg-rose-900/40 transition-colors shadow-sm">
                                                             <Trash2 size={16} />
                                                         </button>
                                                     </>
@@ -162,7 +162,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                     const isParticular = !currentPatient.procedencia || currentPatient.procedencia.toLowerCase() === 'particular';
 
                     return (
-                        <div key={patient.id || idx} className="bg-white p-6 rounded-[2rem] border border-slate-100 shadow-sm space-y-6">
+                        <div key={patient.id || idx} className="bg-white dark:bg-slate-900/20 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800 shadow-sm space-y-6">
                             <div className="flex items-start justify-between gap-4">
                                 <div className="flex items-center gap-4">
                                     <div className={`w-12 h-12 rounded-2xl flex items-center justify-center ${styles.bg} ${styles.text} shadow-sm shrink-0`}>
@@ -178,8 +178,8 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                             />
                                         ) : (
                                             <div className="flex flex-col gap-1">
-                                                <p className="font-bold text-slate-800 text-lg uppercase tracking-tight leading-tight">{currentPatient.nombre}</p>
-                                                <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest w-fit ${isParticular ? 'bg-slate-50 text-slate-400' : 'bg-blue-50 text-blue-600 border border-blue-100'}`}>
+                                                <p className="font-bold text-slate-800 dark:text-slate-100 text-lg uppercase tracking-tight leading-tight">{currentPatient.nombre}</p>
+                                                <div className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[8px] font-black uppercase tracking-widest w-fit ${isParticular ? 'bg-slate-50 dark:bg-slate-800 text-slate-400 dark:text-slate-500' : 'bg-blue-50 text-blue-600 border border-blue-100 dark:bg-blue-900/20 dark:border-blue-800 dark:text-blue-400'}`}>
                                                     {isParticular ? <Home size={10} /> : <School size={10} />}
                                                     {isParticular ? 'Particular' : currentPatient.procedencia}
                                                 </div>
@@ -205,7 +205,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                                     className="w-16 text-[9px] font-bold text-slate-800 border-b border-slate-200 outline-none"
                                                 />
                                             ) : (
-                                                <p className="text-[9px] font-bold text-slate-600 uppercase tracking-widest">
+                                                <p className="text-[9px] font-bold text-slate-600 dark:text-slate-400 uppercase tracking-widest">
                                                     {currentPatient.edad} Años
                                                 </p>
                                             )}
@@ -238,7 +238,7 @@ export default function PatientTable({ patients, isEditable, onUpdate, onDelete 
                                 )}
                             </div>
 
-                            <div className="pt-4 border-t border-slate-50">
+                            <div className="pt-4 border-t border-slate-50 dark:border-slate-800">
                                 {isRowEditing && (
                                     <input
                                         type="text"

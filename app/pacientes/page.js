@@ -9,6 +9,7 @@ import {
 import { supabase } from '@/lib/supabaseClient';
 import PatientTable from '@/components/PatientTable';
 import { calculateStatus, calculateAgeRange } from '@/lib/utils';
+import GroupDetailsModal from '@/components/GroupDetailsModal';
 
 export default function PacientesPage() {
     const [patients, setPatients] = useState([]);
@@ -18,6 +19,7 @@ export default function PacientesPage() {
     const [activeFilter, setActiveFilter] = useState('ALL');
     const [filterRange, setFilterRange] = useState('ALL');
     const [filterOrigin, setFilterOrigin] = useState('ALL');
+    const [selectedGroup, setSelectedGroup] = useState(null);
 
     useEffect(() => {
         fetchPatients();
@@ -75,6 +77,96 @@ export default function PacientesPage() {
         }
     };
 
+    const handleRemoveStudentFromGroup = async (studentId, group) => {
+        try {
+            // Find the patient
+            const patient = patients.find(p => p.id === studentId);
+            if (!patient) return;
+
+            // Categories to remove (tags)
+            const categoriesToRemove = group.isIntegral
+                ? [group.categoryA.tag.toLowerCase(), group.categoryB.tag.toLowerCase()]
+                : [group.category.tag.toLowerCase()];
+
+            // Filter out the relevant sectors
+            const newSectors = (patient.sectores || []).filter(s => {
+                const lowerS = s.toLowerCase();
+                return !categoriesToRemove.some(tag => lowerS.includes(tag));
+            });
+
+            // Update Supabase
+            const { error } = await supabase
+                .from('pacientes')
+                .update({ sectores: newSectors })
+                .eq('id', studentId);
+
+            if (error) throw error;
+
+            // Update local state
+            setPatients(prev => prev.map(p => p.id === studentId ? { ...p, sectores: newSectors } : p));
+
+            // Update the selected group locally for the modal
+            if (selectedGroup && selectedGroup.id === group.id) {
+                const updatedChildren = selectedGroup.children.filter(c => c.id !== studentId);
+                if (updatedChildren.length === 0) {
+                    setSelectedGroup(null);
+                } else {
+                    setSelectedGroup({ ...selectedGroup, children: updatedChildren });
+                }
+            }
+        } catch (error) {
+            alert('Error al remover del grupo: ' + error.message);
+        }
+    };
+
+    const handleAddStudentToGroup = async (studentId, group) => {
+        try {
+            // Find the patient
+            const patient = patients.find(p => p.id === studentId);
+            if (!patient) return;
+
+            // Categories to add (tags)
+            const categoriesToAdd = group.isIntegral
+                ? [group.categoryA.tag, group.categoryB.tag]
+                : [group.category.tag];
+
+            // Add the missing sectors (ensure unique)
+            const currentSectors = patient.sectores || [];
+            const missingSectors = categoriesToAdd.filter(tag =>
+                !currentSectors.some(s => s.toLowerCase().includes(tag.toLowerCase()))
+            );
+
+            if (missingSectors.length === 0) {
+                // They already have it, but they might not be part of the dynamic group for some reason (e.g. procedencia)
+                // In our current logic, we don't have Group IDs, so just having the tag is enough.
+                return;
+            }
+
+            const newSectors = [...currentSectors, ...missingSectors];
+
+            // Update Supabase
+            const { error } = await supabase
+                .from('pacientes')
+                .update({ sectores: newSectors })
+                .eq('id', studentId);
+
+            if (error) throw error;
+
+            // Update local state
+            setPatients(prev => prev.map(p => p.id === studentId ? { ...p, sectores: newSectors } : p));
+
+            // Update the selected group locally for the modal
+            if (selectedGroup && selectedGroup.id === group.id) {
+                setSelectedGroup({
+                    ...selectedGroup,
+                    children: [...selectedGroup.children, { ...patient, sectores: newSectors }]
+                });
+            }
+        } catch (error) {
+            alert('Error al agregar al grupo: ' + error.message);
+        }
+    };
+
     const applyFilters = () => {
         let result = patients;
         if (searchTerm) {
@@ -116,7 +208,7 @@ export default function PacientesPage() {
     const generateWorkshops = () => {
         const ready = [];
         const pending = [];
-        const ageRanges = ['2 a 4 años', '5 a 7 años', '8 años (Transición)', '9 a 11 años', '12 a 14 años'];
+        const ageRanges = ['2 a 4 años', '5 a 7 años', '8 a 11 años', '12 a 14 años'];
 
         const categories = [
             { id: 'Emoción', name: 'Inteligencia Emocional', tag: 'Emoción', icon: Heart, color: 'text-rose-500', bg: 'bg-rose-50', from: 'from-rose-500', to: 'to-rose-600' },
@@ -130,17 +222,7 @@ export default function PacientesPage() {
             const patientsInRange = patients.filter(p => p.rango_edad === range);
             let childrenAssignedToIntegral = new Set();
 
-            const clusterByOriginFunc = (group) => {
-                const origins = {};
-                group.forEach(p => {
-                    const origin = p.procedencia && p.procedencia.toLowerCase() !== 'particular' ? p.procedencia : 'Particular';
-                    if (!origins[origin]) origins[origin] = [];
-                    origins[origin].push(p);
-                });
-                return origins;
-            };
-
-            // 1. Integral Workshops
+            // 1. Integral Workshops Consolidation
             pairs.forEach(([catA, catB]) => {
                 const potentialIntegralGroup = patientsInRange.filter(p => {
                     const sects = (p.sectores || []).map(s => s.toLowerCase());
@@ -148,33 +230,57 @@ export default function PacientesPage() {
                 });
 
                 if (potentialIntegralGroup.length > 0) {
-                    const originClusters = clusterByOriginFunc(potentialIntegralGroup);
-                    Object.entries(originClusters).forEach(([originName, group]) => {
-                        const wsData = {
+                    // Sort by origin to keep children from same origin together but in a consolidated list
+                    const sortedGroup = [...potentialIntegralGroup].sort((a, b) => {
+                        const originA = (a.procedencia || 'Particular').toLowerCase();
+                        const originB = (b.procedencia || 'Particular').toLowerCase();
+                        return originA.localeCompare(originB);
+                    });
+
+                    const numFullGroups = Math.floor(sortedGroup.length / 10);
+                    const remainder = sortedGroup.length % 10;
+
+                    for (let i = 0; i < numFullGroups; i++) {
+                        const subGroup = sortedGroup.slice(i * 10, (i + 1) * 10);
+                        const origins = Array.from(new Set(subGroup.map(p => p.procedencia || 'Particular')));
+                        const originTag = origins.length > 1 ? 'Múltiples' : (origins[0] === 'Particular' ? '' : ` - ${origins[0]}`);
+                        const groupSuffix = numFullGroups > 1 || remainder > 0 ? ` (G.${String.fromCharCode(65 + i)})` : '';
+
+                        ready.push({
+                            id: `INT-${range}-${catA.tag}-${catB.tag}-G${i}`,
                             isIntegral: true,
-                            title: `Taller Integral: ${catA.tag} y ${catB.tag}`,
-                            range, origin: originName, children: group, categoryA: catA, categoryB: catB,
+                            title: `Taller Integral: ${catA.tag} y ${catB.tag}${originTag}${groupSuffix}`,
+                            range, origin: originTag.replace(' - ', '') || 'Particular', children: subGroup, categoryA: catA, categoryB: catB,
+                            gradient: `bg-gradient-to-br ${catA.from} ${catB.to}`
+                        });
+                        subGroup.forEach(p => childrenAssignedToIntegral.add(`${p.id}-${catA.tag}-${catB.tag}`));
+                    }
+
+                    if (remainder > 0) {
+                        const lastGroup = sortedGroup.slice(numFullGroups * 10);
+                        const origins = Array.from(new Set(lastGroup.map(p => p.procedencia || 'Particular')));
+                        const originTag = origins.length > 1 ? 'Múltiples' : (origins[0] === 'Particular' ? '' : ` - ${origins[0]}`);
+                        const groupSuffix = numFullGroups > 0 ? ` (G.${String.fromCharCode(65 + numFullGroups)})` : '';
+
+                        const wsData = {
+                            id: `INT-${range}-${catA.tag}-${catB.tag}-LAST`,
+                            isIntegral: true,
+                            title: `Taller Integral: ${catA.tag} y ${catB.tag}${originTag}${groupSuffix}`,
+                            range, origin: originTag.replace(' - ', '') || 'Particular', children: lastGroup, categoryA: catA, categoryB: catB,
                             gradient: `bg-gradient-to-br ${catA.from} ${catB.to}`
                         };
 
-                        if (group.length >= 5) {
-                            const numGroups = Math.ceil(group.length / 10);
-                            const groupSize = Math.ceil(group.length / numGroups);
-                            for (let i = 0; i < numGroups; i++) {
-                                const subGroup = group.slice(i * groupSize, (i + 1) * groupSize);
-                                const groupSuffix = numGroups > 1 ? ` (G.${String.fromCharCode(65 + i)})` : '';
-                                const sourceTag = originName !== 'Particular' ? ` - ${originName}` : '';
-                                ready.push({ ...wsData, id: `INT-${range}-${catA.tag}-${catB.tag}-${originName}-${i}`, title: `${wsData.title}${sourceTag}${groupSuffix}`, children: subGroup });
-                            }
-                            group.forEach(p => childrenAssignedToIntegral.add(`${p.id}-${catA.tag}-${catB.tag}`));
+                        if (lastGroup.length >= 5) {
+                            ready.push(wsData);
+                            lastGroup.forEach(p => childrenAssignedToIntegral.add(`${p.id}-${catA.tag}-${catB.tag}`));
                         } else {
-                            pending.push({ ...wsData, id: `PEND-INT-${range}-${catA.tag}-${catB.tag}-${originName}` });
+                            pending.push(wsData);
                         }
-                    });
+                    }
                 }
             });
 
-            // 2. Individual Workshops
+            // 2. Individual Workshops Consolidation
             categories.forEach(cat => {
                 const potentialGroup = patientsInRange.filter(p => {
                     const sects = (p.sectores || []).map(s => s.toLowerCase());
@@ -183,41 +289,64 @@ export default function PacientesPage() {
                     const otherCats = categories.filter(c => c.tag !== cat.tag);
                     const isPartOfAnyIntegral = otherCats.some(other => childrenAssignedToIntegral.has(`${p.id}-${cat.tag}-${other.tag}`) || childrenAssignedToIntegral.has(`${p.id}-${other.tag}-${cat.tag}`));
                     return !isPartOfAnyIntegral;
-                }).map(p => ({ ...p, isDouble: (p.sectores || []).length > 1 }));
-
-                const originClusters = clusterByOriginFunc(potentialGroup);
-                Object.entries(originClusters).forEach(([originName, group]) => {
-                    const wsData = {
-                        range, origin: originName, children: group, category: cat,
-                        title: `Taller de ${cat.name}`
-                    };
-
-                    if (group.length >= 5) {
-                        const numGroups = Math.ceil(group.length / 10);
-                        const groupSize = Math.ceil(group.length / numGroups);
-                        for (let i = 0; i < numGroups; i++) {
-                            const subGroup = group.slice(i * groupSize, (i + 1) * groupSize);
-                            const groupSuffix = numGroups > 1 ? ` (G.${String.fromCharCode(65 + i)})` : '';
-                            const sourceTag = originName !== 'Particular' ? ` - ${originName}` : '';
-                            ready.push({ ...wsData, id: `${range}-${cat.tag}-${originName}-${i}`, title: `${wsData.title}${sourceTag}${groupSuffix}`, children: subGroup });
-                        }
-                    } else if (group.length > 0) {
-                        pending.push({ ...wsData, id: `PEND-${range}-${cat.tag}-${originName}` });
-                    }
                 });
+
+                if (potentialGroup.length > 0) {
+                    const sortedGroup = [...potentialGroup].sort((a, b) => {
+                        const originA = (a.procedencia || 'Particular').toLowerCase();
+                        const originB = (b.procedencia || 'Particular').toLowerCase();
+                        return originA.localeCompare(originB);
+                    });
+
+                    const numFullGroups = Math.floor(sortedGroup.length / 10);
+                    const remainder = sortedGroup.length % 10;
+
+                    for (let i = 0; i < numFullGroups; i++) {
+                        const subGroup = sortedGroup.slice(i * 10, (i + 1) * 10);
+                        const origins = Array.from(new Set(subGroup.map(p => p.procedencia || 'Particular')));
+                        const originTag = origins.length > 1 ? 'Múltiples' : (origins[0] === 'Particular' ? '' : ` - ${origins[0]}`);
+                        const groupSuffix = numFullGroups > 1 || remainder > 0 ? ` (G.${String.fromCharCode(65 + i)})` : '';
+
+                        ready.push({
+                            id: `${range}-${cat.tag}-G${i}`,
+                            range, origin: originTag.replace(' - ', '') || 'Particular', children: subGroup, category: cat,
+                            title: `Taller de ${cat.name}${originTag}${groupSuffix}`
+                        });
+                    }
+
+                    if (remainder > 0) {
+                        const lastGroup = sortedGroup.slice(numFullGroups * 10);
+                        const origins = Array.from(new Set(lastGroup.map(p => p.procedencia || 'Particular')));
+                        const originTag = origins.length > 1 ? 'Múltiples' : (origins[0] === 'Particular' ? '' : ` - ${origins[0]}`);
+                        const groupSuffix = numFullGroups > 0 ? ` (G.${String.fromCharCode(65 + numFullGroups)})` : '';
+
+                        const wsData = {
+                            id: `${range}-${cat.tag}-LAST`,
+                            range, origin: originTag.replace(' - ', '') || 'Particular', children: lastGroup, category: cat,
+                            title: `Taller de ${cat.name}${originTag}${groupSuffix}`
+                        };
+
+                        if (lastGroup.length >= 5) {
+                            ready.push(wsData);
+                        } else {
+                            pending.push(wsData);
+                        }
+                    }
+                }
             });
         });
         return { ready, pending };
     };
 
+
     const { ready: readyWorkshops, pending: pendingWorkshops } = generateWorkshops();
     const groupedPatients = groupPatientsByOrigin(filteredPatients);
 
     return (
-        <div className="min-h-screen bg-white font-sans text-slate-900 selection:bg-blue-100 selection:text-blue-900">
-            {/* Minimalist Header */}
-            <header className="bg-white/80 backdrop-blur-md sticky top-0 z-50 border-b border-slate-100 px-4 md:px-0">
-                <div className="max-w-7xl mx-auto py-4 md:py-6 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div className="min-h-screen bg-white transition-colors duration-500 dark:bg-[#050505] dark:text-slate-50">
+            {/* Header / Navigation */}
+            <header className="sticky top-0 z-50 bg-white/80 backdrop-blur-md border-b border-slate-50 dark:bg-[#050505]/80 dark:border-slate-900 transition-colors">
+                <div className="max-w-7xl mx-auto py-4 md:py-6 flex flex-col md:flex-row items-center justify-between gap-4 px-4 md:px-0">
                     <div className="flex items-center justify-between w-full md:w-auto gap-4 md:gap-6">
                         <Link href="/" className="group flex items-center gap-2 text-slate-400 hover:text-slate-950 transition-all">
                             <ArrowLeft size={18} className="group-hover:-translate-x-1 transition-transform" />
@@ -228,7 +357,7 @@ export default function PacientesPage() {
                             <div className="bg-slate-950 p-2 rounded-xl text-white shadow-xl shadow-slate-200 shrink-0">
                                 <Activity size={18} />
                             </div>
-                            <h1 className="text-lg md:text-xl font-serif italic tracking-tight text-slate-950">NeuroSync <span className="text-[10px] font-black uppercase tracking-[0.3em] ml-2 text-slate-300 not-italic">Premium</span></h1>
+                            <h1 className="text-lg md:text-xl font-serif italic tracking-tight text-slate-950 dark:text-white">NeuroSync <span className="text-[10px] font-black uppercase tracking-[0.3em] ml-2 text-slate-300 not-italic dark:text-slate-600">Premium</span></h1>
                         </div>
                     </div>
                 </div>
@@ -237,7 +366,7 @@ export default function PacientesPage() {
             <main className="max-w-7xl mx-auto px-4 md:px-8 py-8 md:py-16">
                 {/* Intro Section */}
                 <div className="max-w-4xl mb-12 md:mb-24 animate-in fade-in slide-in-from-bottom-4 duration-1000">
-                    <h2 className="text-4xl md:text-7xl font-serif leading-tight text-slate-950 mb-8 font-bold tracking-tight">Capacidad <br /><span className="italic text-blue-600 font-normal">y Segmentación</span></h2>
+                    <h2 className="text-4xl md:text-7xl font-serif leading-tight text-slate-950 dark:text-white mb-8 font-bold tracking-tight">Capacidad <br /><span className="italic text-blue-600 font-normal">y Segmentación</span></h2>
                     <p className="text-lg md:text-xl text-slate-400 font-light leading-relaxed max-w-2xl">
                         Automatización clínica de alta sensibilidad. Solo sugerimos talleres listos para agendar, optimizando el tiempo de la especialista.
                     </p>
@@ -261,7 +390,7 @@ export default function PacientesPage() {
                             {readyWorkshops.map((ws, idx) => (
                                 <div
                                     key={ws.id}
-                                    className={`group bg-white p-8 md:p-10 rounded-[2.5rem] md:rounded-[4rem] border border-slate-100 shadow-sm hover:shadow-2xl hover:-translate-y-2 transition-all duration-700 animate-in fade-in slide-in-from-bottom-8 relative overflow-hidden flex flex-col`}
+                                    className={`group bg-white p-8 md:p-10 rounded-[2.5rem] md:rounded-[4rem] border border-slate-100 shadow-sm hover:shadow-2xl hover:-translate-y-2 transition-all duration-700 animate-in fade-in slide-in-from-bottom-8 relative overflow-hidden flex flex-col dark:bg-slate-900/40 dark:border-slate-800/50 dark:hover:bg-slate-900/60`}
                                 >
                                     {ws.isIntegral && <div className={`absolute top-0 left-0 w-full h-2 ${ws.gradient} opacity-80`}></div>}
                                     <div className="flex justify-between items-start mb-8 md:mb-10">
@@ -280,20 +409,25 @@ export default function PacientesPage() {
                                             <span className="text-[9px] font-black uppercase tracking-widest">Listo</span>
                                         </div>
                                     </div>
-                                    <h4 className={`text-2xl md:text-3xl font-serif italic text-slate-900 mb-2 leading-tight group-hover:text-blue-600 transition-colors font-bold`}>{ws.title}</h4>
+                                    <h4 className={`text-2xl md:text-3xl font-serif italic text-slate-900 dark:text-slate-100 mb-2 leading-tight group-hover:text-blue-600 transition-colors font-bold`}>{ws.title}</h4>
                                     <div className="flex items-center gap-3 mb-8">
                                         <Calendar size={14} className="text-slate-400" />
                                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{ws.range}</p>
                                         <div className="w-1 h-1 rounded-full bg-slate-200"></div>
                                         <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{ws.origin}</p>
                                     </div>
-                                    <div className="space-y-3 mb-8 bg-slate-50/50 p-6 rounded-[2rem] border border-slate-100">
-                                        <div className="flex justify-between items-end"><p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">Aforo Máximo</p><span className="text-xs font-black text-slate-900">{ws.children.length}/10</span></div>
-                                        <div className="h-1.5 w-full bg-slate-200 rounded-full overflow-hidden">
+                                    <div className="space-y-3 mb-8 bg-slate-50/50 dark:bg-slate-950/50 p-6 rounded-[2rem] border border-slate-100 dark:border-slate-800">
+                                        <div className="flex justify-between items-end"><p className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">Aforo Máximo</p><span className="text-xs font-black text-slate-900 dark:text-slate-100">{ws.children.length}/10</span></div>
+                                        <div className="h-1.5 w-full bg-slate-200 dark:bg-slate-800 rounded-full overflow-hidden">
                                             <div className="h-full rounded-full transition-all duration-1000 bg-blue-600" style={{ width: `${(ws.children.length / 10) * 100}%` }}></div>
                                         </div>
                                     </div>
-                                    <button className="w-full mt-auto py-5 rounded-[1.5rem] bg-slate-950 text-white text-[10px] font-black uppercase tracking-[0.3em] hover:bg-blue-600 transition-all shadow-xl shadow-slate-200 min-h-[44px]">Ver Detalles</button>
+                                    <button
+                                        onClick={() => setSelectedGroup(ws)}
+                                        className="w-full mt-auto py-5 rounded-[1.5rem] bg-slate-950 text-white text-[10px] font-black uppercase tracking-[0.3em] hover:bg-amber-500 transition-all shadow-xl shadow-slate-200 dark:shadow-none min-h-[44px]"
+                                    >
+                                        Ver Detalles
+                                    </button>
                                 </div>
                             ))}
                         </div>
@@ -313,21 +447,21 @@ export default function PacientesPage() {
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
                         {pendingWorkshops.map((ws, idx) => (
-                            <div key={ws.id} className="bg-white/40 p-6 rounded-[2rem] border border-slate-50 hover:bg-white transition-all group shadow-sm flex flex-col justify-between min-h-[140px]">
+                            <div key={ws.id} className="bg-white/40 dark:bg-slate-900/20 p-6 rounded-[2rem] border border-slate-50 dark:border-slate-800/50 hover:bg-white dark:hover:bg-slate-900/40 transition-all group shadow-sm flex flex-col justify-between min-h-[140px]">
                                 <div>
                                     <div className="flex items-center justify-between mb-4">
                                         <div className="flex items-center gap-2">
                                             <Clock size={12} className="text-amber-400" />
-                                            <span className="text-[9px] font-black text-slate-300 uppercase tracking-widest">{ws.children.length}/5</span>
+                                            <span className="text-[9px] font-black text-slate-300 dark:text-slate-500 uppercase tracking-widest">{ws.children.length}/10</span>
                                         </div>
-                                        <p className="text-[8px] font-black text-slate-200 uppercase tracking-widest truncate max-w-[80px]">{ws.origin}</p>
+                                        <p className="text-[8px] font-black text-slate-200 dark:text-slate-700 uppercase tracking-widest truncate max-w-[80px]">{ws.origin}</p>
                                     </div>
-                                    <p className="text-xs font-serif italic text-slate-500 line-clamp-2 leading-tight group-hover:text-amber-600 transition-colors uppercase font-bold">
+                                    <p className="text-xs font-serif italic text-slate-500 dark:text-slate-400 line-clamp-2 leading-tight group-hover:text-amber-600 transition-colors uppercase font-bold cursor-pointer" onClick={() => setSelectedGroup(ws)}>
                                         {ws.title}
                                     </p>
                                 </div>
-                                <div className="mt-4 pt-4 border-t border-slate-50/50">
-                                    <p className="text-[8px] font-black text-slate-400 uppercase tracking-tighter">{ws.range}</p>
+                                <div className="mt-4 pt-4 border-t border-slate-50/50 dark:border-slate-800/50">
+                                    <p className="text-[8px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-tighter">{ws.range}</p>
                                 </div>
                             </div>
                         ))}
@@ -348,7 +482,8 @@ export default function PacientesPage() {
                                     type="text"
                                     placeholder="Buscar paciente..."
                                     value={searchTerm}
-                                    className="pl-12 pr-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl outline-none focus:bg-white transition-all font-bold text-sm w-full xl:w-80 min-h-[44px]"
+                                    onChange={(e) => setSearchTerm(e.target.value)}
+                                    className="pl-12 pr-6 py-4 bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800 rounded-2xl outline-none focus:bg-white dark:focus:bg-slate-900 transition-all font-bold text-sm w-full xl:w-80 min-h-[44px] dark:text-white"
                                 />
                             </div>
                         </div>
@@ -362,28 +497,36 @@ export default function PacientesPage() {
                                         {origin === 'PARTICULARES' ? <Home size={24} /> : <School size={24} />}
                                     </div>
                                     <div>
-                                        <h4 className="text-3xl md:text-5xl font-serif font-black italic text-slate-950 tracking-tight leading-none mb-2">{origin}</h4>
-                                        <p className="text-[10px] font-black text-slate-300 uppercase tracking-widest">{group.length} Pacientes en esta sección</p>
+                                        <h4 className="text-3xl md:text-5xl font-serif font-black italic text-slate-950 dark:text-white tracking-tight leading-none mb-2">{origin}</h4>
+                                        <p className="text-[10px] font-black text-slate-300 dark:text-slate-600 uppercase tracking-widest">{group.length} Pacientes en esta sección</p>
                                     </div>
                                 </div>
-                                <div className="bg-white rounded-[2.5rem] md:rounded-[4rem] border border-slate-100 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.03)] overflow-hidden">
+                                <div className="bg-white dark:bg-slate-900/20 rounded-[2.5rem] md:rounded-[4rem] border border-slate-100 dark:border-slate-800 shadow-[0_32px_64px_-16px_rgba(0,0,0,0.03)] overflow-hidden">
                                     <PatientTable patients={group} isEditable={true} onUpdate={handleUpdate} onDelete={handleDelete} />
                                 </div>
                                 <div className="mt-16 md:mt-24 flex items-center gap-6 opacity-10">
-                                    <div className="h-px flex-grow bg-slate-950"></div>
-                                    <Sparkles size={12} className="text-slate-950" />
-                                    <div className="h-px flex-grow bg-slate-950"></div>
+                                    <div className="h-px flex-grow bg-slate-950 dark:bg-slate-50"></div>
+                                    <Sparkles size={12} className="text-slate-950 dark:text-slate-50" />
+                                    <div className="h-px flex-grow bg-slate-950 dark:bg-slate-50"></div>
                                 </div>
                             </div>
                         ))}
                     </div>
                 </section>
+
+                <GroupDetailsModal
+                    group={selectedGroup}
+                    onClose={() => setSelectedGroup(null)}
+                    onRemoveStudent={handleRemoveStudentFromGroup}
+                    onAddStudent={handleAddStudentToGroup}
+                    allPatients={patients}
+                />
             </main>
 
-            <footer className="mt-32 py-24 bg-white border-t border-slate-50 text-center">
+            <footer className="mt-32 py-24 bg-white dark:bg-[#050505] border-t border-slate-50 dark:border-slate-900 text-center transition-colors">
                 <Activity className="text-blue-600 mx-auto mb-8" size={32} />
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.5em] mb-4">NeuroSync Intelligence 💎</p>
-                <p className="text-[8px] font-black text-slate-300 uppercase tracking-widest">Elite Clinical Management v2.5</p>
+                <p className="text-[10px] font-black text-slate-400 dark:text-slate-600 uppercase tracking-[0.5em] mb-4">NeuroSync Intelligence 💎</p>
+                <p className="text-[8px] font-black text-slate-300 dark:text-slate-800 uppercase tracking-widest">Elite Clinical Management v2.5</p>
             </footer>
 
             <style jsx global>{`

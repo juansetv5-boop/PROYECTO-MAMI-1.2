@@ -103,17 +103,19 @@ export default function ExcelImporter({ onDataLoaded }) {
                 onDragOver={(e) => { e.preventDefault(); setIsDragging(true); }}
                 onDragLeave={() => setIsDragging(false)}
                 onDrop={onDrop}
-                className={`relative flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-xl cursor-pointer transition-all ${isDragging
-                    ? 'border-blue-500 bg-blue-50'
-                    : 'border-slate-300 bg-slate-50 hover:bg-slate-100 hover:border-slate-400'
+                className={`relative flex flex-col items-center justify-center w-full h-48 border-2 border-dashed rounded-[1.5rem] cursor-pointer transition-all duration-300 ${isDragging
+                    ? 'border-amber-400 bg-amber-400/5'
+                    : 'border-slate-800 bg-slate-950/50 hover:bg-slate-900/50 hover:border-slate-700'
                     }`}
             >
                 <div className="flex flex-col items-center justify-center pt-5 pb-6">
-                    <Upload className={`w-10 h-10 mb-3 ${isDragging ? 'text-blue-500' : 'text-slate-400'}`} />
-                    <p className="mb-2 text-sm text-slate-700">
-                        <span className="font-semibold">Click para subir</span> o arrastra y suelta
+                    <div className={`p-4 rounded-2xl mb-4 transition-all duration-300 ${isDragging ? 'bg-amber-400 text-slate-950 scale-110 shadow-xl shadow-amber-400/20' : 'bg-slate-900 text-slate-500'}`}>
+                        <Upload className="w-6 h-6" />
+                    </div>
+                    <p className="mb-2 text-sm text-slate-300">
+                        <span className="font-bold">Elegir archivo</span> o arrastrar
                     </p>
-                    <p className="text-xs text-slate-500 uppercase tracking-wider font-medium">Excel (.xlsx)</p>
+                    <p className="text-[9px] font-black text-slate-600 uppercase tracking-[0.2em]">Formatos soportados: .xlsx</p>
                 </div>
                 <input
                     type="file"
@@ -124,9 +126,9 @@ export default function ExcelImporter({ onDataLoaded }) {
             </label>
 
             {fileName && (
-                <div className="mt-3 flex items-center gap-2 text-xs text-blue-600 bg-blue-50/50 p-2 rounded-lg border border-blue-100">
-                    <FileType size={14} />
-                    <span className="font-medium truncate">{fileName}</span>
+                <div className="mt-4 flex items-center gap-3 text-[10px] font-black uppercase tracking-widest text-amber-500 bg-amber-500/5 p-4 rounded-xl border border-amber-500/20 animate-in fade-in slide-in-from-top-2">
+                    <FileType size={16} />
+                    <span className="truncate">{fileName}</span>
                 </div>
             )}
         </div>
